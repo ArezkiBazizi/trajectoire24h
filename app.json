@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "trajectoire",
-    "slug": "trajectoire",
+    "name": "24H — La Trajectoire",
+    "slug": "trajectoire-24h",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false
     },
     "android": {
       "adaptiveIcon": {
@@ -20,6 +20,16 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-audio",
+      "expo-font"
+    ],
+    "backgroundColor": "#0e0c13",
+    "splash": {
+      "backgroundColor": "#0e0c13",
+      "resizeMode": "contain",
+      "image": "./assets/splash-icon.png"
     }
   }
 }
