@@ -1,4 +1,4 @@
-import { rng } from './rng';
+import { rng, seedRng } from './rng';
 import {
   CAREER_TITLES,
   Category,
@@ -24,7 +24,15 @@ export type Sfx =
   | 'sleep'
   | 'swoosh'
   | 'error'
-  | 'success';
+  | 'success'
+  | 'alarm'
+  | 'pop'
+  | 'select'
+  | 'door'
+  | 'coin'
+  | 'loss'
+  | 'promo'
+  | 'jingle';
 
 export interface Block {
   id: string;
@@ -55,6 +63,64 @@ export interface LedgerLine {
   amount: number;
 }
 
+export type Slot = 'morning' | 'commute' | 'work' | 'evening' | 'any';
+export type Impact = Partial<Record<'energy' | 'money' | 'stress' | 'physique' | 'social' | 'career' | 'love' | 'health', 1 | 2 | 3>>;
+
+export interface DecisionOption {
+  id: string;
+  label: string;
+  icon: string;
+  sub?: string;
+  disabled?: string | null;
+  fx?: QueueItem[];
+}
+
+export interface Decision {
+  id: string;
+  kind: 'card' | 'activity';
+  title: string;
+  text?: string;
+  kicker?: string;
+  icon: string;
+  loc: string;
+  options: DecisionOption[];
+  habitKey?: string;
+  habit?: string; // option choisie automatiquement (habitude)
+  cardId?: string;
+  reminder?: string; // conséquence : rappel du choix d'origine
+  rare?: boolean;
+  urgent?: { seconds: number; fallback: string };
+}
+
+export interface Step {
+  loc: string;
+  anim: string;
+  label: string;
+  hours: number;
+  walk?: [number, number];
+  transition?: 'fade' | 'slide' | 'cut';
+  montage?: string[];
+  end?: boolean;
+}
+
+export type QueueItem =
+  | { t: 'step'; step: Step; effect?: string; block?: { label: string; hours: number; cat: Category } }
+  | { t: 'decide'; key: string }
+  | { t: 'card'; slot: Slot };
+
+export interface DayFlow {
+  queue: QueueItem[];
+  decision: Decision | null;
+  loc: string;
+  decisions: number;
+}
+
+export interface Objective {
+  id: string;
+  label: string;
+  base?: number;
+}
+
 export interface DayReport {
   day: number;
   sleep: number;
@@ -62,10 +128,17 @@ export interface DayReport {
   net: number;
   notes: string[];
   birthday: string | null;
+  teaser?: string | null;
+  objective?: { label: string; ok: boolean } | null;
+  year?: { label: string; ok: boolean; netDelta: number } | null;
 }
 
 export interface Ending {
   reason: 'retraite' | 'mort' | 'faillite';
+  obituary: string;
+  cause: string;
+  pivot: string | null;
+  curve: { d: number; nw: number; stress: number; phys: number }[];
   title: string;
   text: string;
   heritage: number;
@@ -88,10 +161,34 @@ export interface Stats {
   overtime: number;
   absences: number;
   nightsOut: number;
+  objDay: number;
+  objYear: number;
 }
 
+export type OriginId = 'standard' | 'etudiant' | 'commercants' | 'sportif' | 'heritier';
+export type TraitId = 'leve_tot' | 'anxieux' | 'sociable' | 'econome' | 'gourmand';
+
 export interface GameState {
-  v: 1;
+  v: 2;
+  name: string;
+  origin: OriginId;
+  trait: TraitId | null;
+  packs: string[];
+  hints: string[];
+  seed: number | null;
+  challenge: string | null;
+  parent: string | null;
+  flow: DayFlow | null;
+  habits: Record<string, { opt: string; streak: number; auto: boolean }>;
+  consequences: { card: string; due: number; origin: string; from: number }[];
+  flags: Record<string, number>;
+  objectives: { today: Objective | null; year: Objective | null; ambition: string | null; ambitionDay: number };
+  pivots: { day: number; text: string; w: number }[];
+  history: { d: number; nw: number; stress: number; phys: number }[];
+  lifeLoss: Record<string, number>;
+  seenCards: string[];
+  souvenirs: number;
+  teaser: string | null;
   day: number; // 0 = premier mois
   // argent
   money: number;
@@ -162,9 +259,87 @@ export const chance = (p: number) => rng() < p;
 export const pick = <T,>(arr: T[]): T => arr[Math.floor(rng() * arr.length)];
 export const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 
-export function newGame(): GameState {
+export interface NewGameOpts {
+  seed?: number;
+  origin?: OriginId;
+  trait?: TraitId | null;
+  packs?: string[];
+  hints?: string[];
+  challenge?: string | null;
+  inherit?: { money: number; parent: string; trait: TraitId | null } | null;
+}
+
+const NAMES = ['Léo', 'Hugo', 'Nathan', 'Malik', 'Théo', 'Yanis', 'Sacha', 'Noé', 'Adam', 'Elias'];
+
+export function newGame(o: NewGameOpts = {}): GameState {
+  if (o.seed !== undefined) seedRng(o.seed);
+  const g = baseGame();
+  g.name = NAMES[Math.floor(rng() * NAMES.length)];
+  g.seed = o.seed ?? null;
+  g.challenge = o.challenge ?? null;
+  g.origin = o.inherit ? 'heritier' : (o.origin ?? 'standard');
+  g.trait = o.inherit ? o.inherit.trait : (o.trait ?? null);
+  g.packs = o.packs ?? [];
+  g.hints = o.hints ?? [];
+  applyOrigin(g, o.inherit ?? null);
+  g.history.push({ d: 0, nw: netWorth(g), stress: g.stress, phys: g.physique });
+  return g;
+}
+
+function applyOrigin(g: GameState, inherit: NewGameOpts['inherit']) {
+  switch (g.origin) {
+    case 'etudiant':
+      g.money = 600;
+      g.flags.studentLoan = 48;
+      g.careerXp = 60;
+      g.charisma = 36;
+      g.log.unshift('Diplômé, endetté : 180 €/mois de prêt étudiant pendant 4 ans.');
+      break;
+    case 'commercants':
+      g.money = 7000;
+      g.network = 36;
+      g.salary = 2050;
+      g.log.unshift('Enfant de commerçants : un carnet d’adresses et un coup de pouce.');
+      break;
+    case 'sportif':
+      g.physique = 66;
+      g.energyMax = 110;
+      g.energy = 95;
+      g.salary = 2150;
+      g.log.unshift('Ancien sportif amateur : le corps suit, le réseau moins.');
+      break;
+    case 'heritier':
+      if (inherit) {
+        g.money += Math.round(inherit.money);
+        g.parent = inherit.parent;
+        g.log.unshift(`Enfant de ${inherit.parent}. Héritage : ${Math.round(inherit.money)} €.`);
+      }
+      break;
+  }
+}
+
+function baseGame(): GameState {
   return {
-    v: 1,
+    v: 2,
+    name: 'Léo',
+    origin: 'standard',
+    trait: null,
+    packs: [],
+    hints: [],
+    seed: null,
+    challenge: null,
+    parent: null,
+    flow: null,
+    habits: {},
+    consequences: [],
+    flags: {},
+    objectives: { today: null, year: null, ambition: null, ambitionDay: 0 },
+    pivots: [],
+    history: [],
+    lifeLoss: {},
+    seenCards: [],
+    souvenirs: 0,
+    teaser: null,
     day: 0,
     money: 1500,
     etf: 0,
@@ -224,6 +399,8 @@ export function newGame(): GameState {
       overtime: 0,
       absences: 0,
       nightsOut: 0,
+      objDay: 0,
+      objYear: 0,
     },
     achievements: [],
     report: null,
@@ -333,8 +510,13 @@ export function addBlock(s: GameState, label: string, hours: number, cat: Catego
   s.blocks.push({ id: `${s.day}-${s.seq}`, label, hours, cat });
 }
 
-export function addLife(s: GameState, days: number) {
+export function addLife(s: GameState, days: number, src = 'divers') {
   s.lifeExpDays += days;
+  if (days < 0) s.lifeLoss[src] = (s.lifeLoss[src] ?? 0) - days;
+}
+
+export function pivot(s: GameState, text: string, w: number) {
+  s.pivots.push({ day: s.day, text, w });
 }
 
 export function achieve(s: GameState, a: string) {

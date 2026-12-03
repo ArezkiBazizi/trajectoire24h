@@ -4,6 +4,8 @@ import {
   GameState,
   achieve,
   addBlock,
+  ageYears,
+  pivot,
   addLife,
   attraction,
   chance,
@@ -72,7 +74,7 @@ function workHours(s: GameState) {
   return c * 2 + 9;
 }
 
-function doWork(s: GameState) {
+export function doWork(s: GameState, blocks = true) {
   const clock = clockHour(s);
   const late = clock > 9.75 && clock < 20;
   const lunchHealthy = s.tupperware > 0;
@@ -82,6 +84,7 @@ function doWork(s: GameState) {
     (lunchHealthy ? 0.1 : 0.03) +
     (s.stress < 50 ? 0.05 : 0) -
     (late ? 0.18 : 0);
+  if (s.trait === 'anxieux') perf += 0.08;
   perf = clamp(perf, 0.05, 1);
 
   // pause déj
@@ -95,11 +98,11 @@ function doWork(s: GameState) {
     s.foodCost += 12 * 22;
     s.stats.fastFood += 1;
     s.physique = clamp(s.physique - 0.3);
-    addLife(s, -3);
+    addLife(s, -3, 'malbouffe');
   }
 
   if (s.entrepreneur) {
-    addBlock(s, 'Ma boîte', 9, 'work');
+    if (blocks) addBlock(s, 'Ma boîte', 9, 'work');
     s.bizRevenue = Math.max(0, s.bizRevenue * (1 + (perf * 0.07 - 0.025 + rand(-0.05, 0.05)) * (1 - s.bizRevenue / 45000)));
     s.careerXp += perf * 8;
     energy(s, -28 * tiredMult(s));
@@ -113,12 +116,14 @@ function doWork(s: GameState) {
 
   const tele = s.done.includes('telework');
   const c = tele ? 0 : commuteOneWay(s);
-  if (c > 0) addBlock(s, 'Trajet', c, 'commute');
-  addBlock(s, tele ? 'Télétravail' : 'Bureau', 9, 'work');
-  if (c > 0) addBlock(s, 'Trajet', c, 'commute');
+  if (blocks) {
+    if (c > 0) addBlock(s, 'Trajet', c, 'commute');
+    addBlock(s, tele ? 'Télétravail' : 'Bureau', 9, 'work');
+    if (c > 0) addBlock(s, 'Trajet', c, 'commute');
+  }
 
   energy(s, -(24 + c * 2 * 5) * tiredMult(s));
-  stress(s, 6 + (s.partner?.arch === 'carrieriste' ? 2 : 0) - (perf > 0.7 ? 2 : 0) + (late ? 4 : 0));
+  stress(s, (6 + (s.partner?.arch === 'carrieriste' ? 2 : 0) - (perf > 0.7 ? 2 : 0) + (late ? 4 : 0)) * (s.trait === 'anxieux' ? 1.25 : 1));
   s.careerXp += perf * 10 * (tele ? 0.8 : 1);
   s.perfSum += perf;
   s.perfCount += 1;
@@ -147,6 +152,7 @@ function promote(s: GameState) {
   log(s, `Diplômé : ${def.name}. Promotion ! Salaire → ${Math.round(s.salary)} €`);
   toast(s, `Promotion ! +${Math.round((def.raise - 1) * 100)} % de salaire`);
   achieve(s, 'Certifié');
+  pivot(s, `À ${ageYears(s)} ans : la formation « ${def.name} ».`, 4);
   if (s.careerLevel >= 5) achieve(s, 'Directeur');
 }
 
@@ -255,9 +261,9 @@ export const ACTIONS: ActionDef[] = [
     apply: (s) => {
       s.meals += 1;
       s.foodCost += 15 * MEAL_MULT;
-      energy(s, 15);
+      energy(s, s.trait === 'gourmand' ? 20 : 15);
       s.physique = clamp(s.physique - 0.7);
-      addLife(s, -6);
+      addLife(s, s.trait === 'gourmand' ? -8 : -6, 'malbouffe');
       s.stats.fastFood += 1;
     },
   },
@@ -459,9 +465,9 @@ export const ACTIONS: ActionDef[] = [
     apply: (s) => {
       energy(s, -10);
       stress(s, -12);
-      s.network = clamp(s.network + gain(s.network, 4, 130));
+      s.network = clamp(s.network + gain(s.network, 4, 130) * (s.trait === 'sociable' ? 1.4 : 1));
       s.charisma = clamp(s.charisma + 1.2);
-      s.extraCost.push({ label: 'Sorties', amount: -110 });
+      s.extraCost.push({ label: 'Sorties', amount: s.trait === 'sociable' ? -132 : -110 });
       if (socialScore(s) >= 80) achieve(s, 'Roi de la ville');
     },
   },
@@ -479,7 +485,7 @@ export const ACTIONS: ActionDef[] = [
       stress(s, -16);
       s.network = clamp(s.network + gain(s.network, 6, 130));
       s.charisma = clamp(s.charisma + 1);
-      addLife(s, -3);
+      addLife(s, -3, 'fete');
       s.stats.nightsOut += 1;
       s.extraCost.push({ label: 'Club & cocktails', amount: -160 });
       if (socialScore(s) >= 80) achieve(s, 'Roi de la ville');
@@ -557,6 +563,7 @@ export const ACTIONS: ActionDef[] = [
       s.extraCost.push({ label: `Rendez-vous (${c.name})`, amount: -PARTNERS[c.arch].dateCost });
       if (chance(dateChance(s))) {
         s.partner = { arch: c.arch, name: c.name, relation: 55, months: 0 };
+        pivot(s, `À ${ageYears(s)} ans : ta rencontre avec ${c.name}.`, 4);
         s.stats.partners += 1;
         s.candidate = null;
         stress(s, -10);
@@ -611,7 +618,7 @@ export const ACTIONS: ActionDef[] = [
         energy(s, -12);
         s.extraCost.push({ label: 'Rooftop', amount: -140 });
         s.network = clamp(s.network + 3);
-        addLife(s, -2);
+        addLife(s, -2, 'fete');
       }
     },
   },

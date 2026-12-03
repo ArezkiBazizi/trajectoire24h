@@ -1,6 +1,6 @@
 // Décisions structurantes, prises depuis le menu « Vie ».
 import { HOUSING, HousingId, VEHICLES, VehicleId } from './constants';
-import { GameState, achieve, fmtMoney, log, sfx, toast, vehicleValue } from './state';
+import { GameState, achieve, ageYears, fmtMoney, log, pivot, sfx, toast, vehicleValue } from './state';
 import { incomeLine } from './day';
 
 type Res = { ok: boolean; msg: string };
@@ -39,6 +39,7 @@ export function moveHousing(s: GameState, id: HousingId): Res {
   if (s.owner) sellProperty(s);
   s.money -= cost;
   s.housing = id;
+  pivot(s, `À ${ageYears(s)} ans : tu as emménagé dans ${HOUSING[id].label.toLowerCase()}.`, id === 'banlieue' ? 2 : 3);
   return ok(s, `Emménagé : ${HOUSING[id].label}.`, 'tap');
 }
 
@@ -64,6 +65,8 @@ export function buyProperty(s: GameState): Res {
   s.mortgageLeft = t.principal;
   s.mortgageMonthly = t.monthly;
   achieve(s, 'Propriétaire');
+  pivot(s, `À ${ageYears(s)} ans : tu as acheté ${HOUSING[s.housing].label.toLowerCase()}.`, 5);
+  s.flags.ownerAge = s.flags.ownerAge ?? ageYears(s);
   return ok(s, `Acte signé : ${HOUSING[s.housing].label} acheté ${fmtMoney(t.price)}.`, 'success');
 }
 
@@ -75,6 +78,7 @@ export function buyVehicle(s: GameState, id: VehicleId): Res {
   s.money -= cost;
   s.vehicle = id;
   s.vehicleBroken = 0;
+  pivot(s, `À ${ageYears(s)} ans : ${VEHICLES[id].label.toLowerCase()}.`, id === 'voiture' ? 3 : 2);
   return ok(s, `Nouveau : ${VEHICLES[id].label}${resale ? ` (ancien revendu ${fmtMoney(resale)})` : ''}.`, id === 'metro' || id === 'velo' ? 'tap' : 'engine');
 }
 
@@ -102,6 +106,7 @@ export function launchBusiness(s: GameState): Res {
   s.cert = null;
   s.bizRevenue = 1400 + s.careerLevel * 500 + s.charisma * 10;
   achieve(s, 'Fondateur');
+  pivot(s, `À ${ageYears(s)} ans : tu as quitté ton CDI pour lancer ta boîte.`, 6);
   return ok(s, 'Démission posée. Ta boîte est immatriculée.', 'success');
 }
 

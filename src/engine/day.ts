@@ -19,9 +19,11 @@ import {
   netWorth,
   rand,
   sfx,
+  pivot,
   socialScore,
 } from './state';
-import { rollEvent } from './events';
+import { dayGoals, teaser, yearGoals } from './goals';
+import { endingExtras } from './legacy';
 
 function gaussian() {
   let u = 0;
@@ -46,11 +48,14 @@ export function fixedCosts(s: GameState): LedgerLine[] {
   out.push({ label: s.vehicle === 'metro' ? 'Pass transport' : `Entretien ${v.label}`, amount: -Math.round(v.monthly * inflation(s)) });
   if (s.vehicle === 'voiture' && s.housing !== 'banlieue') out.push({ label: 'Parking', amount: -160 });
   if (s.vehicleBroken > 0 && s.vehicle !== 'metro') out.push({ label: 'Tickets (véhicule en panne)', amount: -60 });
-  out.push({ label: 'Vie courante (factures, courses, tél.)', amount: -Math.round(340 * inflation(s)) });
+  out.push({ label: 'Vie courante (factures, courses, tél.)', amount: -Math.round(340 * inflation(s) * (s.trait === 'econome' ? 0.85 : 1)) });
+  if ((s.flags.studentLoan ?? 0) > 0) out.push({ label: 'Prêt étudiant', amount: -180 });
   if (s.partner) {
     const m = PARTNERS[s.partner.arch].monthly;
     out.push({ label: `Vie à deux (${s.partner.name})`, amount: -m });
   }
+  if (s.flags.dog) out.push({ label: 'Biscotte (croquettes, véto)', amount: -60 });
+  if (s.flags.child) out.push({ label: 'Alma (crèche, couches…)', amount: -Math.round(450 * inflation(s)) });
   if (s.cert) {
     out.push({ label: 'Frais de formation', amount: -CERTS[s.cert.level].fee });
   }
@@ -58,7 +63,7 @@ export function fixedCosts(s: GameState): LedgerLine[] {
 }
 
 export function incomeLine(s: GameState, sick = false): LedgerLine | null {
-  if (s.entrepreneur) return { label: 'Revenu de fondateur', amount: Math.round(s.bizRevenue * 0.72) };
+  if (s.entrepreneur) return { label: 'Revenu de fondateur', amount: Math.round(s.bizRevenue * 0.72 * (s.flags.dilution ? 0.8 : 1)) };
   if (s.employed) {
     const mult = (s.partner?.arch === 'carrieriste' ? 1.15 : 1) * (sick ? 0.9 : 1);
     return { label: sick ? 'Indemnités maladie' : 'Salaire', amount: Math.round(s.salary * mult) };
@@ -153,15 +158,23 @@ function closeMonth(s: GameState, rep: DayReport, opts: { sick: boolean }) {
 
   // dégradation naturelle
   if (!s.done.includes('gym') && !s.done.includes('run')) s.physique = clamp(s.physique - 0.3);
-  s.style = clamp(s.style - 0.35);
+  s.style = clamp(s.style - (s.trait === 'econome' ? 0.55 : 0.35));
+  if (s.flags.dog) {
+    s.stress = clamp(s.stress - 1.5);
+    s.physique = clamp(s.physique + 0.3);
+  }
+  if (s.flags.child) s.stress = clamp(s.stress + 1);
   s.network = clamp(s.network - 0.3);
   if (s.stress > 75) {
-    addLife(s, -6);
+    addLife(s, -6, 'stress');
     rep.notes.push('Stress chronique : ton cœur s’emballe.');
   }
 
   // ——— Avancée du temps ———
   s.day += 1;
+  if ((s.flags.studentLoan ?? 0) > 0) s.flags.studentLoan -= 1;
+  if (s.money < 0) s.flags.everOverdraft = 1;
+  s.history.push({ d: s.day, nw: Math.round(netWorth(s)), stress: Math.round(s.stress), phys: Math.round(s.physique) });
   if (s.strikeDays > 0) s.strikeDays -= 1;
   if (s.vehicleBroken > 0) s.vehicleBroken -= 1;
 
@@ -185,7 +198,7 @@ function closeMonth(s: GameState, rep: DayReport, opts: { sick: boolean }) {
     s.eventSeen.abs = 0;
     if (age >= 35) s.physique = clamp(s.physique - 1);
     if (age >= 40) s.energyMax = Math.max(70, s.energyMax - 0.7);
-    if (age >= 50) addLife(s, -20);
+    if (age >= 50) addLife(s, -20, 'age');
   }
 
   const nw = netWorth(s);
@@ -248,6 +261,7 @@ export function endDay(s: GameState) {
       s.unemployedMonths = 0;
       s.cert = null;
       rep.notes.push('Licencié pour abandon de poste.');
+      pivot(s, `À ${ageYears(s)} ans : licencié pour abandon de poste.`, 5);
       log(s, 'Licencié.');
     }
   }
@@ -272,15 +286,19 @@ export function endDay(s: GameState) {
   s.energy = clamp(s.energy + effective * 11 - penalty, 0, s.energyMax);
   s.tired = sleep < 6;
   if (s.tired) {
-    addLife(s, -8);
+    addLife(s, -8, 'sommeil');
     s.stats.shortNights += 1;
     rep.notes.push(`Seulement ${sleep.toFixed(1).replace('.0', '')}h de sommeil. Demain : productivité et attirance en chute.`);
   }
   if (sleep >= 7) s.stress = clamp(s.stress - 6);
 
   closeMonth(s, rep, { sick: false });
+  dayGoals(s, rep, sleep);
   resetDay(s, sleep);
+  yearGoals(s, rep);
+  rep.teaser = teaser(s);
   s.report = rep;
+  s.flow = null;
   sfx(s, 'sleep');
   if (checkEnd(s)) return;
 
@@ -288,7 +306,6 @@ export function endDay(s: GameState) {
     burnout(s);
     return;
   }
-  if (!s.pendingEvent) s.pendingEvent = rollEvent(s);
   if (s.stress > 75 || s.energy < 20) sfx(s, 'heartbeat');
 }
 
@@ -299,6 +316,8 @@ export function burnout(s: GameState) {
   const rep: DayReport = { day: s.day, sleep: 0, ledger: [], net: 0, notes: [], birthday: null };
   rep.notes.push('BURN-OUT. 3 mois d’arrêt forcé.');
   s.stats.burnouts += 1;
+  s.flags.burnoutAge = s.flags.burnoutAge ?? ageYears(s);
+  pivot(s, `À ${ageYears(s)} ans : le burn-out.`, 5);
   s.extraCost.push({ label: 'Frais médicaux', amount: -650 });
   closeMonth(s, rep, { sick: false });
   resetDay(s, 0);
@@ -313,9 +332,11 @@ export function burnout(s: GameState) {
   s.careerXp = Math.max(0, s.careerXp - 20);
   s.perfSum += 0.2 * 3;
   s.perfCount += 3;
-  addLife(s, -45);
+  addLife(s, -45, 'burnout');
   log(s, 'Burn-out. 3 mois de ta vie effacés.');
+  rep.teaser = 'Demain : la reprise. Doucement.';
   s.report = rep;
+  s.flow = null;
   sfx(s, 'heartbeat', 'error');
   if (!checkEnd(s)) s.pendingEvent = 'burnout';
 }
@@ -351,7 +372,9 @@ export function computeEnding(s: GameState, reason: Ending['reason']): Ending {
       : reason === 'mort'
         ? `Ton cœur a lâché à ${age} ans. Tout ce que tu as accumulé reste ici.`
         : `Interdit bancaire à ${age} ans. Les huissiers emportent jusqu’au canapé orange.`;
+  const extra = endingExtras(s, reason, lifespan);
   return {
+    ...extra,
     reason,
     title: reason === 'retraite' ? 'Retraite' : reason === 'mort' ? 'Fin prématurée' : 'Faillite personnelle',
     text,

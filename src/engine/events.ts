@@ -89,7 +89,7 @@ export const EVENTS: EventDef[] = [
       label: 'Urgences',
       apply: (s) => {
         pay(s, 'Urgences & réparations', -1300);
-        addLife(s, -15);
+        addLife(s, -15, 'accident');
         en(s, -25);
         s.physique = clamp(s.physique - 3);
         s.vehicleBroken = 3;
@@ -102,7 +102,7 @@ export const EVENTS: EventDef[] = [
         s.vehicleBroken = 3;
         if (chance(0.45)) {
           pay(s, 'Complications médicales', -2600);
-          addLife(s, -80);
+          addLife(s, -80, 'accident');
           en(s, -35);
           return 'Mauvaise idée. Hématome interne. −2 600 € et des années de vie.';
         }
@@ -521,7 +521,7 @@ export const EVENTS: EventDef[] = [
       label: 'Serrer les dents',
       apply: (s) => {
         en(s, -22);
-        addLife(s, -5);
+        addLife(s, -5, 'maladie');
         return 'Doliprane et café. Énergie −−';
       },
     },
