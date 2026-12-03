@@ -1,0 +1,15 @@
+24H — La Trajectoire · crédits audio
+
+Tous les sons de assets/audio et assets/sounds sont générés de façon procédurale
+par les scripts du projet (synthèse numpy/scipy) : aucune bibliothèque tierce,
+aucune licence à respecter. Date de génération : 2026-12-04.
+
+- Ambiances (amb_*.wav) : 16 s, 16 kHz, mono, bouclage par fondu croisé intégré.
+- Musique (mus_*.wav) : 4 stems synchronisés en ré dorien, 90 BPM, 8 mesures
+  (nappe, rythme lo-fi, mélodie pincée, pulsation de stress) + variante étouffée
+  de la nappe (énergie basse) + battement de cœur en boucle.
+- Effets (sfx_*.wav, assets/sounds/*.wav) : interface, pièces, palier, ritournelle
+  du bilan, réveil, porte.
+
+Si des sons tiers sont ajoutés plus tard (Sonniss GDC, Kenney CC0, Freesound CC0/CC-BY),
+noter ici : source, auteur, licence, date de téléchargement.

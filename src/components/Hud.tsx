@@ -1,126 +1,107 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, Text, View } from 'react-native';
-import { CAT_COLORS, PARTNERS } from '../engine/constants';
-import {
-  GameState,
-  ageYears,
-  attraction,
-  careerTitle,
-  clockHour,
-  fmtClock,
-  fmtHours,
-  fmtMoney,
-  hoursLeft,
-  socialScore,
-  statusScore,
-} from '../engine/state';
-import { C, F } from '../theme';
+import { ambitionDef } from '../engine/goals';
+import { GameState, Impact, ageYears, attraction, careerTitle, fmtMoney, socialScore, statusScore } from '../engine/state';
+import { C, F, pxText } from '../theme';
 import { Icon } from './Icon';
 
-function Bar({ label, value, max = 100, color, invert = false, alertLow = false, extra }: { label: string; value: number; max?: number; color: string; invert?: boolean; alertLow?: boolean; extra?: string }) {
+// Jauge compacte : pulsation quand elle bouge, point d'ampleur (Reigns) pendant l'aperçu d'un choix.
+function Gauge({ label, value, max = 100, color, alert, dot }: { label: string; value: number; max?: number; color: string; alert?: 'low' | 'high'; dot?: 1 | 2 | 3 }) {
   const w = useRef(new Animated.Value(value / max)).current;
+  const pulse = useRef(new Animated.Value(1)).current;
+  const prev = useRef(value);
   useEffect(() => {
-    Animated.timing(w, { toValue: Math.max(0, Math.min(1, value / max)), duration: 450, useNativeDriver: false }).start();
-  }, [value, max, w]);
-  const danger = invert ? value > 75 : alertLow && value / max < 0.2;
+    Animated.timing(w, { toValue: Math.max(0, Math.min(1, value / max)), duration: 420, useNativeDriver: false }).start();
+    if (Math.abs(value - prev.current) >= 1) {
+      pulse.setValue(1.18);
+      Animated.spring(pulse, { toValue: 1, friction: 4, useNativeDriver: true }).start();
+    }
+    prev.current = value;
+  }, [value, max, w, pulse]);
+  const danger = alert === 'low' ? value / max < 0.2 : alert === 'high' ? value > 75 : false;
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 3, height: 14 }}>
         <Text style={{ fontFamily: F.ui, color: danger ? C.red : C.muted, fontSize: 10 }} numberOfLines={1}>
           {label}
         </Text>
-        <Text style={{ fontFamily: F.uiBold, color: danger ? C.red : C.text, fontSize: 10 }}>{extra ?? Math.round(value)}</Text>
+        {dot ? (
+          <View style={{ width: 4 + dot * 3, height: 4 + dot * 3, borderRadius: 8, backgroundColor: C.cream }} />
+        ) : (
+          <Animated.Text style={{ fontFamily: F.uiBold, color: danger ? C.red : C.text, fontSize: 10, transform: [{ scale: pulse }] }}>{Math.round(value)}</Animated.Text>
+        )}
       </View>
-      <View style={{ height: 5, borderRadius: 3, backgroundColor: C.panel2, overflow: 'hidden' }}>
-        <Animated.View
-          style={{
-            height: 5,
-            borderRadius: 3,
-            backgroundColor: danger ? C.red : color,
-            width: w.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
-          }}
-        />
+      <View style={{ height: 4, borderRadius: 2, backgroundColor: C.panel2, overflow: 'hidden' }}>
+        <Animated.View style={{ height: 4, borderRadius: 2, backgroundColor: danger ? C.red : color, width: w.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} />
       </View>
     </View>
   );
 }
 
-export function Hud({ s, onMenu, muted, onMute }: { s: GameState; onMenu: () => void; muted: boolean; onMute: () => void }) {
-  const money = useRef(new Animated.Value(0)).current;
+export function Hud({ s, impact, onMenu }: { s: GameState; impact: Impact | null; onMenu: () => void }) {
+  const flash = useRef(new Animated.Value(0)).current;
   const prev = useRef(s.money);
   useEffect(() => {
     if (prev.current !== s.money) {
-      money.setValue(1);
-      Animated.timing(money, { toValue: 0, duration: 900, useNativeDriver: false }).start();
+      flash.setValue(1);
+      Animated.timing(flash, { toValue: 0, duration: 900, useNativeDriver: false }).start();
     }
     prev.current = s.money;
-  }, [s.money, money]);
-  const flash = money.interpolate({ inputRange: [0, 1], outputRange: [s.money < 0 ? C.red : C.text, C.amber] });
-
+  }, [s.money, flash]);
+  const moneyColor = flash.interpolate({ inputRange: [0, 1], outputRange: [s.money < 0 ? C.red : C.text, C.amber] });
+  const i = impact ?? {};
+  const amb = ambitionDef(s.objectives.ambition);
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12, backgroundColor: C.bg }}>
+    <View style={{ paddingHorizontal: 14, paddingTop: 6, paddingBottom: 8, backgroundColor: C.bg }}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ flex: 1 }}>
-          <Animated.Text style={{ fontFamily: F.uiBold, fontSize: 26, color: flash, letterSpacing: -0.5 }}>{fmtMoney(s.money)}</Animated.Text>
-          <Text style={{ fontFamily: F.ui, fontSize: 11, color: C.muted, marginTop: 1 }}>
-            {ageYears(s)} ans · {careerTitle(s)}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Animated.Text style={{ fontFamily: F.uiBold, fontSize: 22, color: moneyColor, letterSpacing: -0.5 }}>{fmtMoney(s.money)}</Animated.Text>
+            {!!i.money && <View style={{ width: 4 + i.money * 3, height: 4 + i.money * 3, borderRadius: 8, backgroundColor: C.cream }} />}
+          </View>
+          <Text style={{ fontFamily: F.ui, fontSize: 11, color: C.muted }}>
+            {s.name} · {ageYears(s)} ans · {careerTitle(s)}
             {s.etf > 0 ? ` · ETF ${fmtMoney(s.etf)}` : ''}
           </Text>
         </View>
-        <Pressable onPress={onMute} hitSlop={10} style={{ padding: 8, marginRight: 4 }}>
-          <Icon name={muted ? 'mute' : 'sound'} color={C.muted} size={20} />
-        </Pressable>
-        <Pressable
-          onPress={onMenu}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.panel2, borderColor: C.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}
-        >
-          <Icon name="menu" color={C.text} size={16} />
+        <Pressable onPress={onMenu} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.panel2, borderColor: C.line, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 7 }}>
+          <Icon name="menu" color={C.text} size={15} />
           <Text style={{ fontFamily: F.uiBold, color: C.text, fontSize: 13 }}>Vie</Text>
         </Pressable>
       </View>
-      <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-        <Bar label="Énergie" value={s.energy} max={s.energyMax} color={C.amber} alertLow />
-        <Bar label="Stress" value={s.stress} color={C.violet} invert />
-        <Bar label="Physique" value={s.physique} color={C.green} alertLow />
-      </View>
-      <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
-        <Bar label="Crédit social" value={socialScore(s)} color={C.pink} />
-        <Bar label="Statut pro" value={statusScore(s)} color={C.blue} />
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+        <Gauge label="Énergie" value={s.energy} max={s.energyMax} color={C.amber} alert="low" dot={i.energy} />
+        <Gauge label="Stress" value={s.stress} color={C.violet} alert="high" dot={i.stress} />
+        <Gauge label="Forme" value={s.physique} color={C.green} alert="low" dot={i.physique} />
+        <Gauge label="Social" value={socialScore(s)} color={C.pink} dot={i.social} />
+        <Gauge label="Statut" value={statusScore(s)} color={C.blue} dot={i.career} />
         {s.partner ? (
-          <Bar label={`♥ ${s.partner.name}`} value={s.partner.relation} color={'#f43f5e'} alertLow />
+          <Gauge label={`♥ ${s.partner.name}`} value={s.partner.relation} color="#f43f5e" alert="low" dot={i.love} />
         ) : (
-          <Bar label={s.candidate ? `Match : ${s.candidate.name}` : 'Attirance'} value={attraction(s)} color={'#f43f5e'} />
+          <Gauge label="Charme" value={attraction(s)} color="#f43f5e" dot={i.love} />
         )}
       </View>
-      <Timeline s={s} />
-      {(s.tired || s.vehicleBroken > 0 || s.strikeDays > 0 || s.money < 0 || s.partner) && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-          {s.tired && <Chip text="Nuit courte : −productivité" color={C.red} />}
-          {s.money < 0 && <Chip text="Découvert" color={C.red} />}
-          {s.vehicleBroken > 0 && <Chip text={`Véhicule en panne (${s.vehicleBroken} j)`} color={C.amber} />}
-          {s.strikeDays > 0 && <Chip text="Grève : trajets ×2" color={C.amber} />}
-          {s.partner && <Chip text={PARTNERS[s.partner.arch].title} color={'#f43f5e'} />}
-        </View>
+      {!!i.health && (
+        <Text style={{ fontFamily: F.ui, fontSize: 10, color: C.cream, marginTop: 4 }}>
+          ♥ Santé : impact {'●'.repeat(i.health)}
+        </Text>
       )}
+      <View style={{ marginTop: 8, gap: 2 }}>
+        <Obj tag="Aujourd’hui" text={s.objectives.today?.label ?? '—'} />
+        <Obj tag="Cette année" text={s.objectives.year?.label ?? '—'} />
+        <Obj tag="Ambition" text={amb ? amb.label + (s.flags.ambitionDone ? ' ✓' : '') : 'À choisir'} gold />
+      </View>
     </View>
   );
 }
 
-function Timeline({ s }: { s: GameState }) {
-  const left = hoursLeft(s);
-  const urgent = left > 0 && left < 2;
+function Obj({ tag, text, gold }: { tag: string; text: string; gold?: boolean }) {
   return (
-    <View style={{ marginTop: 12 }}>
-      <View style={{ flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: C.panel2 }}>
-        {s.blocks.map((b) => (
-          <View key={b.id} style={{ flex: b.hours, backgroundColor: CAT_COLORS[b.cat], borderRightWidth: 1, borderRightColor: C.bg }} />
-        ))}
-        {left > 0 && <View style={{ flex: left }} />}
-      </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
-        <Text style={{ fontFamily: F.pixel, fontSize: 8, color: C.text }}>{fmtClock(clockHour(s))}</Text>
-        <Text style={{ fontFamily: F.uiBold, fontSize: 10, color: urgent ? C.red : left < 6 ? C.amber : C.muted }}>{fmtHours(left)} libres</Text>
-      </View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <Text style={{ fontFamily: F.pixel, fontSize: 6, color: gold ? C.amber : C.dim, width: 74 }}>{pxText(tag.toUpperCase().replace('’', "'"))}</Text>
+      <Text style={{ fontFamily: F.ui, fontSize: 11, color: gold ? C.amber : C.muted, flex: 1 }} numberOfLines={1}>
+        {text}
+      </Text>
     </View>
   );
 }
