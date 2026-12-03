@@ -118,3 +118,12 @@ test('une vie entière en pilote automatique va jusqu’à une fin', () => {
     assert.ok(s.ending, `seed ${seed} sans fin (jour ${s.day})`);
   }
 });
+
+test('une journée ne dépasse jamais 24 h, même avec des cartes qui ajoutent du temps', async () => {
+  const { addBlock, hoursUsed } = await import('../src/engine/state');
+  const s = newGame({ seed: 21 });
+  addBlock(s, 'Bureau', 20, 'work');
+  addBlock(s, 'Rush client', 3, 'work');
+  addBlock(s, 'Pot de départ', 2, 'social');
+  assert.ok(hoursUsed(s) <= 24.0001, `heures ${hoursUsed(s)}`);
+});

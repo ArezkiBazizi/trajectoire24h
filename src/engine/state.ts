@@ -506,6 +506,8 @@ export function toast(s: GameState, msg: string) {
 }
 
 export function addBlock(s: GameState, label: string, hours: number, cat: Category) {
+  hours = Math.min(hours, Math.max(0, HOURS - hoursUsed(s))); // la roue ne déborde jamais
+  if (hours <= 0) return;
   s.seq += 1;
   s.blocks.push({ id: `${s.day}-${s.seq}`, label, hours, cat });
 }
