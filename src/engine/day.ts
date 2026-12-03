@@ -182,6 +182,10 @@ function closeMonth(s: GameState, rep: DayReport, opts: { sick: boolean }) {
     const age = ageYears(s);
     rep.birthday = `${age} ans`;
     log(s, `Joyeux anniversaire : ${age} ans.`);
+    if (s.hints.includes('indice_bilan')) {
+      s.revealedLife = Math.round(s.lifeExpDays / 365);
+      rep.notes.push(`Bilan de santé : espérance de vie estimée à ${s.revealedLife} ans.`);
+    }
     if (s.employed && !s.entrepreneur) {
       const avg = s.perfCount ? s.perfSum / s.perfCount : 0.5;
       const raise = 0.015 + (avg > 0.78 ? 0.02 : avg > 0.62 ? 0.01 : 0);
