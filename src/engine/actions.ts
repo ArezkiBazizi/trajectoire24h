@@ -1,3 +1,4 @@
+import { rng } from './rng';
 import { CERTS, Category, MEAL_MULT, PARTNERS, PartnerArch, SALARY_CAPS, CERT_XP } from './constants';
 import {
   GameState,

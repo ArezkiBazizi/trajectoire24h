@@ -1,3 +1,4 @@
+import { rng } from './rng';
 import { HOUSING, PARTNERS, PartnerArch, SALARY_CAPS } from './constants';
 import {
   GameState,
@@ -321,7 +322,7 @@ export const EVENTS: EventDef[] = [
     right: {
       label: 'Voir les résultats',
       apply: (s) => {
-        const yrs = Math.round(s.lifeExpDays / 365 + (Math.random() * 4 - 2));
+        const yrs = Math.round(s.lifeExpDays / 365 + (rng() * 4 - 2));
         s.revealedLife = yrs;
         return `Le médecin estime ton espérance de vie autour de ${yrs} ans. ${yrs < 78 ? 'Il fronce les sourcils.' : 'Il a l’air satisfait.'}`;
       },
@@ -650,7 +651,7 @@ export function rollEvent(s: GameState): string | null {
   });
   const total = pool.reduce((a, e) => a + e.weight(s), 0);
   if (!total) return null;
-  let r = Math.random() * total;
+  let r = rng() * total;
   for (const e of pool) {
     r -= e.weight(s);
     if (r <= 0) return e.id;

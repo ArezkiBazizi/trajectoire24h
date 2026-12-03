@@ -1,3 +1,4 @@
+import { rng } from './rng';
 import {
   CAREER_TITLES,
   Category,
@@ -156,9 +157,9 @@ export interface GameState {
 
 export const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, v));
 export const r1 = (v: number) => Math.round(v * 10) / 10;
-export const rand = (a: number, b: number) => a + Math.random() * (b - a);
-export const chance = (p: number) => Math.random() < p;
-export const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+export const rand = (a: number, b: number) => a + rng() * (b - a);
+export const chance = (p: number) => rng() < p;
+export const pick = <T,>(arr: T[]): T => arr[Math.floor(rng() * arr.length)];
 export const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
 
 export function newGame(): GameState {
